@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>실시간 스마트 날씨 예보</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #74b9ff, #0984e3);
+            color: #fff;
+            transition: background 0.8s ease;
+        }
+
+        .weather-card {
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(10px);
+            padding: 30px;
+            border-radius: 20px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+            text-align: center;
+            width: 350px;
+            border: 1px solid rgba(255, 255, 255, 0.3);
+        }
+
+        .location {
+            font-size: 1.8rem;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+
+        .date {
+            font-size: 0.9rem;
+            opacity: 0.8;
+            margin-bottom: 20px;
+        }
+
+        .weather-info-main {
+            font-size: 1.5rem;
+            font-weight: bold;
+            margin-top: 10px;
+            text-transform: uppercase;
+        }
+
+        .temp-display {
+            font-size: 3.5rem;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            border-top: 1px solid rgba(255, 255, 255, 0.3);
+            padding-top: 20px;
+            margin-top: 20px;
+        }
+
+        .detail-item {
+            background: rgba(255, 255, 255, 0.1);
+            padding: 10px;
+            border-radius: 10px;
+        }
+
+        .detail-label {
+            font-size: 0.8rem;
+            opacity: 0.7;
+            margin-bottom: 5px;
+        }
+
+        .detail-value {
+            font-size: 1.1rem;
+            font-weight: bold;
+        }
+
+        #loading, #error-message {
+            font-size: 1.1rem;
+            font-weight: bold;
+        }
+        #error-message { color: #ff6b6b; display: none; }
+        #weather-content { display: none; }
+    </style>
+</head>
+<body>
+
+    <div class="weather-card">
+        <div id="loading">위치 정보 및 날씨 데이터를 가져오는 중...</div>
+        <div id="error-message">날씨 정보를 불러오지 못했습니다.</div>
+
+        <div id="weather-content">
+            <div class="location" id="location-text">내 주변 날씨</div>
+            <div class="date" id="current-date"></div>
+            
+            <div class="weather-info-main" id="weather-status">상태</div>
+            <div class="temp-display"><span id="temp">0</span>°C</div>
+            
+            <div class="details-grid">
+                <div class="detail-item">
+                    <div class="detail-label">습도</div>
+                    <div class="detail-value"><span id="humidity">0</span>%</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">풍속</div>
+                    <div class="detail-value"><span id="wind-speed">0</span> m/s</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">풍향</div>
+                    <div class="detail-value"><span id="wind-dir">0</span>°</div>
+                </div>
+                <div class="detail-item">
+                    <div class="detail-label">운량 (구름 양)</div>
+                    <div class="detail-value"><span id="cloud-cover">0</span>%</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const loadingEl = document.getElementById('loading');
+        const errorEl = document.getElementById('error-message');
+        const contentEl = document.getElementById('weather-content');
+
+        // 날짜 표시
+        function displayCurrentDate() {
+            const now = new Date();
+            const options = { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' };
+            document.getElementById('current-date').innerText = now.toLocaleDateString('ko-KR', options);
+        }
+
+        // 위치 가져오기
+        function getMyLocation() {
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(fetchWeather, handleGeoError);
+            } else {
+                showError("이 브라우저에서는 위치 서비스를 지원하지 않습니다.");
+            }
+        }
+
+        function handleGeoError(error) {
+            console.warn("위치 정보 권한 거부 등으로 기본 위치(부산) 날씨를 보여줍니다.");
+            // 권한 거부 시 기본 좌표 (부산 중심지 부근) 설정
+            fetchWeather({ coords: { latitude: 35.1796, longitude: 129.0756 } });
+            document.getElementById('location-text').innerText = "부산 (기본 위치)";
+        }
+
+        // Met.no 공공 API 호출 (키 발급 불필요)
+        async function fetchWeather(position) {
+            const lat = position.coords.latitude.toFixed(4);
+            const lon = position.coords.longitude.toFixed(4);
+            
+            // Met.no API 규정상 식별 가능한 고유 User-Agent(Sitename)를 명시해야 안정적으로 작동합니다.
+            const url = `https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=${lat}&lon=${lon}`;
+
+            try {
+                const response = await fetch(url, {
+                    headers: {
+                        'User-Agent': 'MyWeatherAppDemo/1.0 github.com/user/repo'
+                    }
+                });
+                
+                if (!response.ok) throw new Error("날씨 데이터를 가져오지 못했습니다.");
+                
+                const data = await response.json();
+                renderWeatherData(data);
+            } catch (error) {
+                console.error(error);
+                showError("날씨 정보를 가져오는 중 오류가 발생했습니다.");
+            }
+        }
+
+        // 화면 데이터 바인딩
+        function renderWeatherData(data) {
+            // 현재 시간대 데이터 추출
+            const timeseries = data.properties.timeseries[0];
+            const instantDetails = timeseries.data.instant.details;
+            const nextHour = timeseries.data.next_1_hours;
+
+            // 기온, 습도, 풍속, 운량 데이터 매핑
+            const currentTemp = instantDetails.air_temperature;
+            const humidity = instantDetails.relative_humidity;
+            const windSpeed = instantDetails.wind_speed;
+            const windDir = instantDetails.wind_from_direction;
+            const cloudCover = instantDetails.cloud_area_fraction;
+
+            // 날씨 요약 코드 파싱
+            const weatherSymbol = nextHour ? nextHour.summary.symbol_code : "데이터 없음";
+
+            // DOM 반영
+            document.getElementById('temp').innerText = Math.round(currentTemp);
+            document.getElementById('humidity').innerText = humidity;
+            document.getElementById('wind-speed').innerText = windSpeed;
+            document.getElementById('wind-dir').innerText = Math.round(windDir);
+            document.getElementById('cloud-cover').innerText = Math.round(cloudCover);
+            document.getElementById('weather-status').innerText = translateStatus(weatherSymbol);
+
+            // 날씨에 맞는 테마 색상 적용
+            changeBackgroundTheme(weatherSymbol);
+
+            // 레이아웃 스위칭
+            loadingEl.style.display = 'none';
+            errorEl.style.display = 'none';
+            contentEl.style.display = 'block';
+        }
+
+        // 영문 상태 코드를 직관적인 한국어로 변환
+        function translateStatus(symbol) {
+            if (symbol.includes('clearsky')) return '맑음';
+            if (symbol.includes('fair') || symbol.includes('partlycloudy')) return '구름 조금';
+            if (symbol.includes('cloudy')) return '흐림';
+            if (symbol.includes('rain')) return '비';
+            if (symbol.includes('snow')) return '눈';
+            if (symbol.includes('sleet')) return '진눈깨비';
+            return '정상';
+        }
+
+        // 날씨에 맞는 동적 배경색 설정
+        function changeBackgroundTheme(symbol) {
+            let backgroundStyle = "";
+            if (symbol.includes('clearsky')) {
+                backgroundStyle = "linear-gradient(to bottom, #f39c12, #f1c40f)"; // 맑음 (오렌지/옐로우)
+            } else if (symbol.includes('rain')) {
+                backgroundStyle = "linear-gradient(to bottom, #34495e, #2c3e50)"; // 비 (어두운 네이비)
+            } else if (symbol.includes('snow') || symbol.includes('sleet')) {
+                backgroundStyle = "linear-gradient(to bottom, #eccc68, #ff7f50)"; // 눈 (연한 오렌지/화사한 톤)
+            } else {
+                backgroundStyle = "linear-gradient(to bottom, #7f8c8d, #95a5a6)"; // 흐림/기타 (그레이)
+            }
+            document.body.style.background = backgroundStyle;
+        }
+
+        function showError(msg) {
+            loadingEl.style.display = 'none';
+            errorEl.innerText = msg;
+            errorEl.style.display = 'block';
+        }
+
+        // 최초 실행
+        displayCurrentDate();
+        getMyLocation();
+    </script>
+</body>
+</html>
